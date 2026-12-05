@@ -396,3 +396,5 @@ function drawVIP(canvas,wl,vip){
 }
 
 updateDataSummary(); renderModelSummary();
+
+ document.getElementById('autoPPM')?.addEventListener('click',()=>{let count=0;for(const s of state.cal){const m=s.name.match(/(?:^|[_ -])(\d+(?:[.,]\d+)?)\s*ppm(?=\.|[_ -]|$)/i);if(m){s.ppm=Number(m[1].replace(',','.'));count++;}}state.proc=null;state.pls=null;state.model=null;state.predResults=null;renderSampleTable();updateDataSummary();renderModelSummary();alert(count+' amostras com concentração identificada.');});
