@@ -9,7 +9,7 @@
 <body>
 <div class="app">
   <aside class="sidebar">
-    <h1>UV–TOG Analyzer</h1>
+    <h1>UV–TOG Analyzer</h1><p>Versão 1.1 — ppm automático</p>
     <p class="muted">Tratamento UV • PCA • PLS • Previsão de TOG</p>
     <nav>
       <button data-tab="data" class="active">1. Dados</button>
@@ -31,10 +31,10 @@
         <label class="filebtn">Importar TXT
           <input id="calFiles" type="file" accept=".txt,.TXT" multiple hidden>
         </label>
-        <button id="clearCal">Limpar</button>
+        <button id="autoPPM" class="primary">Preencher ppm pelo nome</button><button id="clearCal">Limpar</button>
         <button id="exampleBtn">Carregar exemplo</button>
       </div>
-      <p class="hint">Após importar, informe a concentração conhecida de cada amostra em ppm. Para amostras usadas apenas para previsão, deixe o campo vazio e use a aba “Prever TOG”.</p>
+      <p class="hint">As concentrações são extraídas automaticamente do nome do arquivo. Use o botão Preencher ppm pelo nome para conferir. Para amostras usadas apenas para previsão, deixe o campo vazio e use a aba “Prever TOG”.</p>
 
       <div class="grid2">
         <div>
@@ -158,6 +158,6 @@
     </section>
   </main>
 </div>
-<script src="app.js"></script>
+<script src="app.js?v=20261205-2"></script>
 </body>
 </html>
