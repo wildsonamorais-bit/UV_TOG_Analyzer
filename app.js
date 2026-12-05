@@ -20,7 +20,7 @@ function parseGenesys(text,name){
     abs.push(m[2].includes('*')?NaN:Number(m[2]));
   }
   if(!wl.length) throw new Error(`Nenhum dado espectral encontrado em ${name}`);
-  return {name,wl,abs,ppm:null};
+  const m=name.match(/(?:^|[_ -])(\d+(?:[.,]\d+)?)\s*ppm(?=\.|[_ -]|$)/i); return {name,wl,abs,ppm:m?Number(m[1].replace(',','.')):null};
 }
 
 async function readFiles(fileList){
@@ -29,7 +29,7 @@ async function readFiles(fileList){
     const txt=await f.text();
     out.push(parseGenesys(txt,f.name));
   }
-  return out;
+  return out.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
 }
 
 function sameAxis(samples){
@@ -51,10 +51,10 @@ function renderSampleTable(){
   });
   $$('.ppm').forEach(inp=>inp.addEventListener('input',e=>{
     const v=e.target.value.trim();
-    state.cal[+e.target.dataset.i].ppm=v===''?null:Number(v);
+    state.cal[+e.target.dataset.i].ppm=v===''?null:Number(v); invalidate(); updateDataSummary();
   }));
   $$('[data-del]').forEach(b=>b.addEventListener('click',()=>{
-    state.cal.splice(+b.dataset.del,1); renderSampleTable(); updateDataSummary(); drawRaw();
+    state.cal.splice(+b.dataset.del,1); invalidate(); renderSampleTable(); updateDataSummary(); drawRaw();
   }));
 }
 function updateDataSummary(){
@@ -71,7 +71,7 @@ $('#calFiles').addEventListener('change',async e=>{
   try{
     const arr=await readFiles(e.target.files);
     if(state.cal.length && !sameAxis([...state.cal,...arr])) throw new Error('Eixos de wavelength diferentes.');
-    state.cal.push(...arr);
+    state.cal.push(...arr.filter(s=>!/^P0*\d+[_ .]/i.test(s.name))); state.pred.push(...arr.filter(s=>/^P0*\d+[_ .]/i.test(s.name))); renderPredTable(); invalidate();
     renderSampleTable(); updateDataSummary(); drawRaw();
     if(state.cal.length){$('#lambdaMin').value=state.cal[0].wl[0];$('#lambdaMax').value=state.cal[0].wl.at(-1);}
   }catch(err){alert(err.message);}
@@ -156,7 +156,7 @@ $('#applyPre').addEventListener('click',()=>{
   if(!keep.length)return alert('Nenhuma variável válida na faixa selecionada.');
   const Xraw=state.cal.map(s=>keep.map(j=>s.abs[j])), wlc=keep.map(j=>wl[j]);
   const {X,pp}=preprocessFit(Xraw,$('#preMethod').value);
-  state.proc={X,Xraw,wl:wlc,pp,method:pp.method};
+  state.pls=null;state.model=null;state.predResults=null; state.proc={X,Xraw,wl:wlc,pp,method:pp.method};
   $('#preInfo').textContent=`${wlc.length} variáveis válidas | faixa ${wlc[0]}–${wlc.at(-1)} nm | método ${pp.method}`;
   drawLineChart($('#preChart'),wlc,X.map((r,i)=>({y:r,color:colors[i%colors.length]})),'Wavelength (nm)','Sinal processado','Espectros pré-processados');
 });
@@ -173,10 +173,10 @@ $('#runPLS').addEventListener('click',()=>{
   if(!state.proc)return alert('Aplique o tratamento UV primeiro.');
   const rows=state.cal.map((s,i)=>({i,y:s.ppm})).filter(o=>Number.isFinite(o.y));
   if(rows.length<3)return alert('Informe concentração ppm para pelo menos 3 amostras de calibração.');
-  const X=rows.map(o=>state.proc.X[o.i]), y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
+  const raw=rows.map(o=>state.proc.Xraw[o.i]), X=rows.map(o=>state.proc.X[o.i]), y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
   const maxLV=Math.max(1,Math.min(Number($('#maxLV').value)||1, X.length-1, X[0].length));
   const method=$('#cvMethod').value, k=Number($('#kFolds').value)||5;
-  const cv=plsCrossValidate(X,y,maxLV,method,k);
+  const cv=plsCrossValidate(raw,y,maxLV,method,k,state.proc.method,names);
   const best=argmin(cv.rmse)+1;
   const mdl=plsFit(X,y,best);
   const yhat=plsPredict(mdl,X);
@@ -231,7 +231,7 @@ function renderPredTable(results){
   const tb=$('#predTable tbody');tb.innerHTML='';
   state.pred.forEach((s,i)=>{
     const r=results?.[i];
-    tb.insertAdjacentHTML('beforeend',`<tr><td>${esc(s.name)}</td><td>${r?Number(r.yhat).toFixed(4):'—'}</td><td>${r?esc(r.status):'Aguardando'}</td></tr>`);
+    tb.insertAdjacentHTML('beforeend',`<tr><td>${esc(s.name)}</td><td><input type="number" step="any" value="${s.ppm??''}" data-ref="${i}"></td><td>${r&&Number.isFinite(r.yhat)?Number(r.yhat).toFixed(4):'—'}</td><td>${r&&Number.isFinite(r.yhat)&&Number.isFinite(s.ppm)?(r.yhat-s.ppm).toFixed(4):'—'}</td><td>${r?esc(r.status):'Aguardando'}</td></tr>`);
   });
 }
 $('#runPredict').addEventListener('click',()=>{
@@ -247,10 +247,11 @@ $('#runPredict').addEventListener('click',()=>{
     results.push({yhat,status});
   }
   state.predResults=results;
-  renderPredTable(results);
+  renderPredTable(results); externalStats();
   drawBars($('#predBarChart'),state.pred.map(s=>s.name),results.map(r=>Number.isFinite(r.yhat)?r.yhat:0),'TOG previsto (ppm)');
 });
 
+document.addEventListener('change',e=>{if(e.target.matches('[data-ref]')){state.pred[+e.target.dataset.ref].ppm=e.target.value===''?null:Number(e.target.value);renderPredTable(state.predResults);externalStats();}});
 function inCalibrationDomain(x,mdl){
   const d=Math.sqrt(x.reduce((a,v,j)=>a+(v-mdl.mx[j])**2,0));
   return d <= (mdl.maxTrainDistance||Infinity)*1.15;
@@ -262,7 +263,7 @@ $('#exportCalCSV').addEventListener('click',()=>{
 });
 $('#exportPredCSV').addEventListener('click',()=>{
   if(!state.predResults)return alert('Execute as previsões.');
-  const rows=['Sample,Predicted_TOG_ppm,Status',...state.pred.map((s,i)=>`${csv(s.name)},${state.predResults[i].yhat},${state.predResults[i].status}`)];
+  const rows=['Sample,Reference_ppm,Predicted_ppm,Error,Status',...state.pred.map((s,i)=>`${csv(s.name)},${s.ppm??''},${state.predResults[i].yhat},${Number.isFinite(s.ppm)?state.predResults[i].yhat-s.ppm:''},${state.predResults[i].status}`)];
   downloadText('TOG_predictions.csv',rows.join('\n'),'text/csv');
 });
 $('#exportMetricsCSV').addEventListener('click',()=>{
@@ -300,7 +301,7 @@ function plsFit(X,y,nLV){
     for(let i=0;i<n;i++){for(let j=0;j<p;j++)E[i][j]-=t[i]*pp[j];f[i]-=t[i]*q;}
     W.push(w);P.push(pp);Q.push(q);T.push(t);
   }
-  const WT=transpose(W),PT=transpose(P); // p x A
+  if(!W.length) throw new Error('PLS: covariância insuficiente ou resposta constante.'); const WT=transpose(W),PT=transpose(P); // p x A
   const M=matMul(transpose(PT),WT); // A x A = P'W
   const rhs=Q.slice();
   const sol=solve(M,rhs);
@@ -314,20 +315,20 @@ function matMul(A,B){const Bt=transpose(B);return A.map(r=>Bt.map(c=>dot(r,c)));
 function solve(A,b){
   A=A.map((r,i)=>[...r,b[i]]);const n=A.length;
   for(let i=0;i<n;i++){let k=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[k][i]))k=j;[A[i],A[k]]=[A[k],A[i]];
-    let piv=A[i][i];if(Math.abs(piv)<1e-12)piv=1e-12;for(let j=i;j<=n;j++)A[i][j]/=piv;
+    let piv=A[i][i];if(Math.abs(piv)<1e-14)throw new Error('Matriz singular.');for(let j=i;j<=n;j++)A[i][j]/=piv;
     for(let r=0;r<n;r++)if(r!==i){const f=A[r][i];for(let j=i;j<=n;j++)A[r][j]-=f*A[i][j];}}
   return A.map(r=>r[n]);
 }
-function plsCrossValidate(X,y,maxLV,method,k){
+function plsCrossValidate(X,y,maxLV,method,k,pre='none',names=[]){
   const n=X.length,rmse=[],ycv=[];
   for(let lv=1;lv<=maxLV;lv++){
     const yp=Array(n).fill(NaN);
-    const folds=method==='loo'?Array.from({length:n},(_,i)=>[i]):makeFolds(n,Math.min(k,n));
+    const folds=method==='group'?Object.values(names.reduce((a,n,i)=>{const g=n.match(/^[A-Za-z]+/)?.[0].toUpperCase()||n;(a[g]??=[]).push(i);return a;},{})):method==='loo'?Array.from({length:n},(_,i)=>[i]):makeFolds(n,Math.min(k,n));
     for(const test of folds){
       const testSet=new Set(test),train=Array.from({length:n},(_,i)=>i).filter(i=>!testSet.has(i));
       if(train.length<2)continue;
-      const m=plsFit(train.map(i=>X[i]),train.map(i=>y[i]),Math.min(lv,train.length-1));
-      test.forEach(i=>yp[i]=plsPredict(m,[X[i]])[0]);
+      const fit=preprocessFit(train.map(i=>X[i]),pre); const m=plsFit(fit.X,train.map(i=>y[i]),Math.min(lv,train.length-1));
+      const predictions=plsPredict(m,preprocessApply(test.map(i=>X[i]),fit.pp)); test.forEach((i,j)=>yp[i]=predictions[j]);
     }
     ycv.push(yp);rmse.push(Math.sqrt(avg(y.map((v,i)=>(v-yp[i])**2))));
   }
@@ -346,7 +347,7 @@ function calcMetrics(y,yhat,ycv){
 function vipScores(m,X,y){
   const A=m.nLV,p=X[0].length;if(!A)return Array(p).fill(0);
   const T=m.T,W=m.W,Q=m.Q;
-  const ssy=Array(A).fill(0).map((_,a)=>T[a].reduce((s,v)=>s+v*v,0)*(Q[a]**2));
+  const ssy=Array(A).fill(0).map((_,a)=>T.reduce((s,row)=>s+row[a]*row[a],0)*(Q[a]**2));
   const total=ssy.reduce((a,b)=>a+b,0)||1;
   return Array.from({length:p},(_,j)=>Math.sqrt(p*ssy.reduce((s,ss,a)=>s+ss*(W[j][a]**2),0)/total));
 }
@@ -395,3 +396,7 @@ function drawVIP(canvas,wl,vip){
 }
 
 updateDataSummary(); renderModelSummary();
+
+function invalidate(){state.proc=null;state.pls=null;state.model=null;state.predResults=null;renderModelSummary();}
+function agreement(y,p){const n=y.length,e=p.map((v,i)=>v-y[i]),bias=avg(e),mse=avg(e.map(v=>v*v)),sy=std(y),sp=std(p),cov=avg(y.map((v,i)=>(v-avg(y))*(p[i]-avg(p)))),vy=avg(y.map(v=>(v-avg(y))**2)),vp=avg(p.map(v=>(v-avg(p))**2)),rmse=Math.sqrt(mse),q=t=>{const a=y.slice().sort((a,b)=>a-b),i=(a.length-1)*t;return a[Math.floor(i)]+(a[Math.ceil(i)]-a[Math.floor(i)])*(i%1);};return {n,RMSEP:rmse,MAE:avg(e.map(Math.abs)),MSE:mse,Bias:bias,SEP:n>1?std(e):NaN,R2:vy?1-mse/vy:NaN,Pearson:vy&&vp?cov/Math.sqrt(vy*vp):NaN,Lin:2*cov/(vy+vp+(avg(y)-avg(p))**2),RPD:rmse?sy/rmse:NaN,RPIQ:rmse?(q(.75)-q(.25))/rmse:NaN,Recovery:avg(p.filter((_,i)=>y[i]!==0).map((_,j)=>0))};}
+function externalStats(){const a=state.pred.map((s,i)=>({y:s.ppm,p:state.predResults?.[i]?.yhat,n:s.name})).filter(o=>Number.isFinite(o.y)&&Number.isFinite(o.p));if(!a.length){$('#externalMetrics').textContent='Sem pares válidos.';return;}const y=a.map(o=>o.y),p=a.map(o=>o.p),m=agreement(y,p);delete m.Recovery;const rec=a.filter(o=>o.y!==0);m.Recovery=rec.length?avg(rec.map(o=>100*o.p/o.y)):NaN;state.external=m;$('#externalMetrics').innerHTML=Object.entries(m).map(([k,v])=>'<div class="metric">'+k+'<b>'+(Number.isFinite(v)?v.toFixed(4):'—')+'</b></div>').join('');drawScatter($('#externalChart'),y,p,a.map(o=>o.n),'Reference (ppm)','Predicted (ppm)','External validation',true);drawScatter($('#baChart'),a.map(o=>(o.y+o.p)/2),a.map(o=>o.p-o.y),a.map(o=>o.n),'Mean (ppm)','Difference (ppm)','Bland–Altman: bias '+m.Bias.toFixed(3)+'; limits '+(m.Bias-1.96*m.SEP).toFixed(3)+' / '+(m.Bias+1.96*m.SEP).toFixed(3));}
