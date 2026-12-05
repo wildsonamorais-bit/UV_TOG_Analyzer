@@ -34,7 +34,7 @@
         <button id="clearCal">Limpar</button>
         <button id="exampleBtn">Carregar exemplo</button>
       </div>
-      <p class="hint">Após importar, informe a concentração conhecida de cada amostra em ppm. Para amostras usadas apenas para previsão, deixe o campo vazio e use a aba “Prever TOG”.</p>
+      <p class="hint">A concentração é lida do nome (ex.: J1_4ppm.TXT). Confira ou edite os valores. Série P é encaminhada à previsão. Para amostras usadas apenas para previsão, deixe o campo vazio e use a aba “Prever TOG”.</p>
 
       <div class="grid2">
         <div>
@@ -96,7 +96,7 @@
         <label>Máximo de LV<input id="maxLV" type="number" value="6" min="1" max="20"></label>
         <label>Validação
           <select id="cvMethod">
-            <option value="loo">Leave-one-out</option>
+            <option value="group">Por série experimental</option><option value="loo">Leave-one-out</option>
             <option value="kfold">K-fold</option>
           </select>
         </label>
@@ -140,11 +140,11 @@
       </div>
       <div class="tablewrap">
         <table id="predTable">
-          <thead><tr><th>Amostra</th><th>TOG previsto (ppm)</th><th>Status</th></tr></thead>
+          <thead><tr><th>Amostra</th><th>Referência (ppm)</th><th>Previsto (ppm)</th><th>Erro (ppm)</th><th>Status</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <canvas id="predBarChart" width="900" height="400"></canvas>
+      <div id="externalMetrics" class="metrics"></div><div class="grid2"><canvas id="externalChart" width="700" height="500"></canvas><canvas id="baChart" width="700" height="500"></canvas></div><canvas id="predBarChart" width="900" height="400"></canvas>
     </section>
 
     <section id="tab-export" class="tab">
@@ -158,6 +158,6 @@
     </section>
   </main>
 </div>
-<script src="app.js"></script>
+<script src="app.js"></script><script src="advanced.js"></script>
 </body>
 </html>
