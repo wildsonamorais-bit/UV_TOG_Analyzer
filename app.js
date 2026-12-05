@@ -14,10 +14,10 @@ $$('nav button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab
 function parseGenesys(text,name){
   const wl=[],abs=[];
   for(const line of text.split(/\r?\n/)){
-    const m=line.match(/^\s*(\d{3})\s+(\[\*+\]|[-+]?\d*\.?\d+(?:[Ee][-+]?\d+)?)/);
+    const m=line.match(/^\s*(\d{2,4}(?:[.,]\d+)?)\s*[;\t ]\s*(\[\*+\]|[-+]?\d*[.,]?\d+(?:[Ee][-+]?\d+)?)/);
     if(!m) continue;
-    wl.push(Number(m[1]));
-    abs.push(m[2].includes('*')?NaN:Number(m[2]));
+    wl.push(Number(m[1].replace(',','.')));
+    abs.push(m[2].includes('*')?NaN:Number(m[2].replace(',','.')));
   }
   if(!wl.length) throw new Error(`Nenhum dado espectral encontrado em ${name}`);
   const m=name.match(/(?:^|[_ -])(\d+(?:[.,]\d+)?)\s*ppm(?=\.|[_ -]|$)/i); return {name,wl,abs,ppm:m?Number(m[1].replace(',','.')):null};
@@ -173,11 +173,11 @@ $('#runPLS').addEventListener('click',()=>{
   if(!state.proc)return alert('Aplique o tratamento UV primeiro.');
   const rows=state.cal.map((s,i)=>({i,y:s.ppm})).filter(o=>Number.isFinite(o.y));
   if(rows.length<3)return alert('Informe concentração ppm para pelo menos 3 amostras de calibração.');
-  const raw=rows.map(o=>state.proc.Xraw[o.i]), X=rows.map(o=>state.proc.X[o.i]), y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
+  const raw=rows.map(o=>state.proc.Xraw[o.i]), fitted=preprocessFit(raw,state.proc.method), X=fitted.X, y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
   const maxLV=Math.max(1,Math.min(Number($('#maxLV').value)||1, X.length-1, X[0].length));
   const method=$('#cvMethod').value, k=Number($('#kFolds').value)||5;
   const cv=plsCrossValidate(raw,y,maxLV,method,k,state.proc.method,names);
-  const best=argmin(cv.rmse)+1;
+  if(cv.rmse.some(v=>!Number.isFinite(v)))throw Error('Validação incompleta: confira grupos e amostras.'); const best=argmin(cv.rmse)+1;
   const mdl=plsFit(X,y,best);
   const yhat=plsPredict(mdl,X);
   const vip=vipScores(mdl,X,y);
@@ -185,7 +185,7 @@ $('#runPLS').addEventListener('click',()=>{
   state.pls={X,y,names,cv,best,mdl,yhat,vip,metrics};
   state.model={
     version:'1.0',created:new Date().toISOString(),
-    wl:state.proc.wl,preprocess:state.proc.pp,
+    wl:state.proc.wl,preprocess:fitted.pp,
     pls:mdl,nLV:best,calibration:{names,y},
     metrics
   };
@@ -225,7 +225,7 @@ $('#loadModelFile').addEventListener('change',async e=>{
 });
 
 $('#predFiles').addEventListener('change',async e=>{
-  try{state.pred=await readFiles(e.target.files);renderPredTable();}catch(err){alert(err.message);}
+  try{state.pred=await readFiles(e.target.files);state.predResults=null;state.external=null;renderPredTable();externalStats();}catch(err){alert(err.message);}
 });
 function renderPredTable(results){
   const tb=$('#predTable tbody');tb.innerHTML='';
@@ -326,7 +326,7 @@ function plsCrossValidate(X,y,maxLV,method,k,pre='none',names=[]){
     const folds=method==='group'?Object.values(names.reduce((a,n,i)=>{const g=n.match(/^[A-Za-z]+/)?.[0].toUpperCase()||n;(a[g]??=[]).push(i);return a;},{})):method==='loo'?Array.from({length:n},(_,i)=>[i]):makeFolds(n,Math.min(k,n));
     for(const test of folds){
       const testSet=new Set(test),train=Array.from({length:n},(_,i)=>i).filter(i=>!testSet.has(i));
-      if(train.length<2)continue;
+      if(train.length<2)throw Error('Partição sem amostras suficientes.');
       const fit=preprocessFit(train.map(i=>X[i]),pre); const m=plsFit(fit.X,train.map(i=>y[i]),Math.min(lv,train.length-1));
       const predictions=plsPredict(m,preprocessApply(test.map(i=>X[i]),fit.pp)); test.forEach((i,j)=>yp[i]=predictions[j]);
     }
@@ -397,6 +397,6 @@ function drawVIP(canvas,wl,vip){
 
 updateDataSummary(); renderModelSummary();
 
-function invalidate(){state.proc=null;state.pls=null;state.model=null;state.predResults=null;renderModelSummary();}
-function agreement(y,p){const n=y.length,e=p.map((v,i)=>v-y[i]),bias=avg(e),mse=avg(e.map(v=>v*v)),sy=std(y),sp=std(p),cov=avg(y.map((v,i)=>(v-avg(y))*(p[i]-avg(p)))),vy=avg(y.map(v=>(v-avg(y))**2)),vp=avg(p.map(v=>(v-avg(p))**2)),rmse=Math.sqrt(mse),q=t=>{const a=y.slice().sort((a,b)=>a-b),i=(a.length-1)*t;return a[Math.floor(i)]+(a[Math.ceil(i)]-a[Math.floor(i)])*(i%1);};return {n,RMSEP:rmse,MAE:avg(e.map(Math.abs)),MSE:mse,Bias:bias,SEP:n>1?std(e):NaN,R2:vy?1-mse/vy:NaN,Pearson:vy&&vp?cov/Math.sqrt(vy*vp):NaN,Lin:2*cov/(vy+vp+(avg(y)-avg(p))**2),RPD:rmse?sy/rmse:NaN,RPIQ:rmse?(q(.75)-q(.25))/rmse:NaN,Recovery:avg(p.filter((_,i)=>y[i]!==0).map((_,j)=>0))};}
+function invalidate(){state.proc=null;state.pls=null;state.model=null;state.predResults=null;state.external=null;renderModelSummary();}
+function agreement(y,p){const n=y.length,e=p.map((v,i)=>v-y[i]),bias=avg(e),mse=avg(e.map(v=>v*v)),sy=std(y),sp=std(p),cov=avg(y.map((v,i)=>(v-avg(y))*(p[i]-avg(p)))),vy=avg(y.map(v=>(v-avg(y))**2)),vp=avg(p.map(v=>(v-avg(p))**2)),rmse=Math.sqrt(mse),q=t=>{const a=y.slice().sort((a,b)=>a-b),i=(a.length-1)*t;return a[Math.floor(i)]+(a[Math.ceil(i)]-a[Math.floor(i)])*(i%1);};return {n,RMSEP:rmse,MAE:avg(e.map(Math.abs)),MSE:mse,Bias:bias,SEP:n>1?std(e):NaN,R2:vy?1-mse/vy:NaN,Pearson:vy&&vp?cov/Math.sqrt(vy*vp):NaN,Lin:2*cov/(vy+vp+(avg(y)-avg(p))**2),RPD:rmse?sy/rmse:NaN,RPIQ:rmse?(q(.75)-q(.25))/rmse:NaN,Recovery:NaN};}
 function externalStats(){const a=state.pred.map((s,i)=>({y:s.ppm,p:state.predResults?.[i]?.yhat,n:s.name})).filter(o=>Number.isFinite(o.y)&&Number.isFinite(o.p));if(!a.length){$('#externalMetrics').textContent='Sem pares válidos.';return;}const y=a.map(o=>o.y),p=a.map(o=>o.p),m=agreement(y,p);delete m.Recovery;const rec=a.filter(o=>o.y!==0);m.Recovery=rec.length?avg(rec.map(o=>100*o.p/o.y)):NaN;state.external=m;$('#externalMetrics').innerHTML=Object.entries(m).map(([k,v])=>'<div class="metric">'+k+'<b>'+(Number.isFinite(v)?v.toFixed(4):'—')+'</b></div>').join('');drawScatter($('#externalChart'),y,p,a.map(o=>o.n),'Reference (ppm)','Predicted (ppm)','External validation',true);drawScatter($('#baChart'),a.map(o=>(o.y+o.p)/2),a.map(o=>o.p-o.y),a.map(o=>o.n),'Mean (ppm)','Difference (ppm)','Bland–Altman: bias '+m.Bias.toFixed(3)+'; limits '+(m.Bias-1.96*m.SEP).toFixed(3)+' / '+(m.Bias+1.96*m.SEP).toFixed(3));}
