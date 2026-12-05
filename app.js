@@ -133,6 +133,7 @@ function preprocessFit(X,method){
   throw new Error('Pré-processamento desconhecido.');
 }
 function preprocessApply(X,pp){
+  if(pp.method==='pipeline13')return pp.steps.reduce((a,s)=>pre13.applyStep(a,s,pp.wl),X);
   if(pp.method==='none')return X.map(r=>r.slice());
   if(pp.method==='mc')return X.map(r=>r.map((v,j)=>v-pp.mean[j]));
   if(pp.method==='snv')return X.map(r=>{const m=avg(r),s=std(r)||1;return r.map(v=>(v-m)/s)});
@@ -147,6 +148,7 @@ function simpleDerivative(r,order){
 }
 
 $('#applyPre').addEventListener('click',()=>{
+  if(typeof pre13!=='undefined'){try{pre13.apply();}catch(e){alert(e.message);}return;}
   if(!state.cal.length)return alert('Importe amostras primeiro.');
   if(!sameAxis(state.cal))return alert('Eixos espectrais diferentes.');
   const wl=state.cal[0].wl;
@@ -174,10 +176,10 @@ $('#runPLS').addEventListener('click',()=>{
   if(!state.proc)return alert('Aplique o tratamento UV primeiro.');
   const rows=state.cal.map((s,i)=>({i,y:s.ppm})).filter(o=>Number.isFinite(o.y));
   if(rows.length<3)return alert('Informe concentração ppm para pelo menos 3 amostras de calibração.');
-  const X=rows.map(o=>state.proc.X[o.i]), y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
+  const raw=rows.map(o=>state.proc.Xraw[o.i]), fitted=state.proc.pipeline?pre13.fit(raw,state.proc.pipeline,state.proc.wl):null, X=fitted?fitted.X:rows.map(o=>state.proc.X[o.i]), y=rows.map(o=>o.y), names=rows.map(o=>state.cal[o.i].name);
   const maxLV=Math.max(1,Math.min(Number($('#maxLV').value)||1, X.length-1, X[0].length));
   const method=$('#cvMethod').value, k=Number($('#kFolds').value)||5;
-  const cv=plsCrossValidate(X,y,maxLV,method,k);
+  const cv=fitted?pre13.cv(raw,y,state.proc.wl,state.proc.pipeline,maxLV,method,k,names):plsCrossValidate(X,y,maxLV,method,k);
   const best=argmin(cv.rmse)+1;
   const mdl=plsFit(X,y,best);
   const yhat=plsPredict(mdl,X);
@@ -186,11 +188,11 @@ $('#runPLS').addEventListener('click',()=>{
   state.pls={X,y,names,cv,best,mdl,yhat,vip,metrics};
   state.model={
     version:'1.0',created:new Date().toISOString(),
-    wl:state.proc.wl,preprocess:state.proc.pp,
+    wl:state.proc.wl,preprocess:fitted?fitted.pp:state.proc.pp,
     pls:mdl,nLV:best,calibration:{names,y},
     metrics
   };
-  drawLineChart($('#rmseChart'),Array.from({length:maxLV},(_,i)=>i+1),[{y:cv.rmse,color:'#2563eb'}],'Latent variables','RMSECV','Seleção de LV');
+  drawLineChart($('#rmseChart'),Array.from({length:cv.rmse.length},(_,i)=>i+1),[{y:cv.rmse.map(v=>Number.isFinite(v)?v:NaN),color:'#2563eb'}],'Latent variables','RMSECV','Seleção de LV');
   drawScatter($('#predChart'),y,cv.ycv[best-1],names,'Measured TOG','CV predicted TOG','Medido × previsto (CV)',true);
   $('#plsMetrics').innerHTML=[
     ['LV',best],['RMSEC',metrics.rmsec.toFixed(4)],['RMSECV',metrics.rmsecv.toFixed(4)],
@@ -301,6 +303,7 @@ function plsFit(X,y,nLV){
     for(let i=0;i<n;i++){for(let j=0;j<p;j++)E[i][j]-=t[i]*pp[j];f[i]-=t[i]*q;}
     W.push(w);P.push(pp);Q.push(q);T.push(t);
   }
+  if(!W.length)throw Error('PLS sem componentes válidas');
   const WT=transpose(W),PT=transpose(P); // p x A
   const M=matMul(transpose(PT),WT); // A x A = P'W
   const rhs=Q.slice();
@@ -347,7 +350,7 @@ function calcMetrics(y,yhat,ycv){
 function vipScores(m,X,y){
   const A=m.nLV,p=X[0].length;if(!A)return Array(p).fill(0);
   const T=m.T,W=m.W,Q=m.Q;
-  const ssy=Array(A).fill(0).map((_,a)=>T[a].reduce((s,v)=>s+v*v,0)*(Q[a]**2));
+  const ssy=Array(A).fill(0).map((_,a)=>T.reduce((s,row)=>s+row[a]*row[a],0)*(Q[a]**2));
   const total=ssy.reduce((a,b)=>a+b,0)||1;
   return Array.from({length:p},(_,j)=>Math.sqrt(p*ssy.reduce((s,ss,a)=>s+ss*(W[j][a]**2),0)/total));
 }
