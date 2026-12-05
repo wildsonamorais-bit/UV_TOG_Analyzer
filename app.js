@@ -20,7 +20,8 @@ function parseGenesys(text,name){
     abs.push(m[2].includes('*')?NaN:Number(m[2]));
   }
   if(!wl.length) throw new Error(`Nenhum dado espectral encontrado em ${name}`);
-  return {name,wl,abs,ppm:null};
+  const concentration=name.match(/(?:^|[_ -])(\d+(?:[.,]\d+)?)\s*ppm(?=\.|[_ -]|$)/i);
+  return {name,wl,abs,ppm:concentration?Number(concentration[1].replace(',','.')):null};
 }
 
 async function readFiles(fileList){
