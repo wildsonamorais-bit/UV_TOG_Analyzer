@@ -4,13 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>UV–TOG Analyzer</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=2.0">
 </head>
 <body>
 <div class="app">
   <aside class="sidebar">
-    <h1>UV–TOG Analyzer</h1><p>Versão 1.7 — gráficos com ppm</p>
-    <p class="muted">Tratamento UV • PCA • PLS • Previsão de TOG</p>
+    <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 29L11 27 17 9 23 31 29 16 36 23" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><div><h1>UV–TOG Analyzer</h1><p>Scientific workspace</p></div></div><p class="navlabel">FLUXO ANALÍTICO</p>
     <nav>
       <button data-tab="data" class="active">1. Dados</button>
       <button data-tab="spectra">2. Espectros</button>
@@ -21,23 +20,23 @@
       <button data-tab="model">7. Modelo</button>
       <button data-tab="predict">8. Prever TOG</button>
       <button data-tab="export">9. Exportar</button>
-    </nav>
+    </nav><div class="sidebar-footer"><span class="dot"></span> Processamento local<br><small>Interface 2.0 · motor 1.7</small></div>
   </aside>
 
-  <main>
+  <main><header class="topbar"><span>Laboratório digital <span class="slash">/</span> <strong id="currentPage">Dados</strong></span><span class="local">● Dados no navegador</span></header>
     <section id="tab-data" class="tab active">
-      <h2>Dados de calibração</h2>
+      <h2>Dados de calibração</h2><p class="subtitle">Importe espectros UV do GENESYS e organize as concentrações de referência.</p>
       <div class="toolbar">
-        <label class="filebtn">Importar TXT
+        <label class="filebtn upload" tabindex="0">Importar TXT
           <input id="calFiles" type="file" accept=".txt,.TXT" multiple hidden>
         </label>
         <button id="autoPPM" class="primary">Preencher ppm pelo nome</button><button id="clearCal">Limpar</button>
-        <button id="exampleBtn">Carregar exemplo</button>
+        <button id="exampleBtn">Ajuda de importação</button>
       </div>
       <p class="hint">As concentrações são extraídas automaticamente do nome do arquivo. Use o botão Preencher ppm pelo nome para conferir. Para amostras usadas apenas para previsão, deixe o campo vazio e use a aba “Prever TOG”.</p>
 
-      <div class="grid2">
-        <div>
+      <div class="grid2 data-grid">
+        <div class="card">
           <h3>Amostras</h3>
           <div class="tablewrap">
             <table id="sampleTable">
@@ -164,5 +163,6 @@
 <script src="agreement14.js?v=1.4"></script>
 <script src="figures15.js?v=1.7"></script>
 <script src="eem-export17.js?v=1"></script>
+<script src="interface.js?v=2.0"></script>
 </body>
 </html>
